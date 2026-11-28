@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Minimapa GTA VI - IRL</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+html,body{margin:0;height:100%;font-family:system-ui,sans-serif}
+html.pg{background:#101014;color:#fff}
+html.tr,html.tr body{background:transparent;overflow:hidden}
+#gen,#frame{display:none}
+.box{max-width:520px;margin:0 auto;padding:20px;flex-direction:column;gap:12px}
+.box input,.box select,.box button{font:inherit;font-size:16px;padding:12px;border-radius:10px;border:0;box-sizing:border-box;width:100%}
+.box button{background:#ff4fa3;color:#000;font-weight:700}
+.box label{font-size:14px;opacity:.9;display:flex;flex-direction:column;gap:4px}
+.box small{opacity:.7;line-height:1.4}
+h1{font-size:22px;margin:0}
+#frame{position:fixed;inset:0;box-sizing:border-box;border:3px solid #ffffffc0;overflow:hidden;background:#c9c6c2;border-radius:28px}
+#frame.c{border-radius:50%}
+#map{position:absolute;inset:0;filter:contrast(.9) brightness(1.03)}
+#frame::after{content:"";position:absolute;inset:0;box-shadow:inset 0 0 28px #0003;pointer-events:none;border-radius:inherit}
+#arrow{position:absolute;border-radius:50%;border:3px solid #fff;box-sizing:border-box;display:grid;place-items:center;z-index:5;width:38px;height:38px;background:#000;left:calc(50% - 19px);top:calc(50% - 19px)}
+#arrow svg{width:20px;height:20px}
+#cr{position:absolute;left:0;right:0;bottom:5px;text-align:center;z-index:5;font-size:9px;color:#333a}
+#st{position:absolute;left:0;right:0;top:12px;text-align:center;z-index:5;font:600 12px system-ui;color:#fff;text-shadow:0 1px 3px #000}
+</style></head><body>
+
+<div id="gen" class="box">
+<h1>Receptor de localização</h1>
+<button id="ativar">Ativar localização</button>
+<div id="txs" style="font-size:18px">Toque em "Ativar localização" e permita o acesso.</div>
+<div id="opts" style="display:none;flex-direction:column;gap:12px">
+<label>Zoom<select id="z"><option value="16">Longe (carro)</option><option value="17" selected>Médio</option><option value="18">Perto</option><option value="19">Bem perto (a pé)</option></select></label>
+<label>Mapa<select id="e"><option value="positron">Claro cinza (estilo GTA)</option><option value="bright">Colorido</option><option value="liberty">Colorido detalhado</option></select></label>
+<label>Formato<select id="f"><option value="ret">Retângulo arredondado</option><option value="circ">Círculo (fonte quadrada)</option></select></label>
+<label>Girar o mapa com a direção<select id="g"><option value="1">Sim (seta pra cima)</option><option value="0">Não (seta gira)</option></select></label>
+<label>URL do overlay (cole como fonte de navegador)<input id="rx_l" readonly></label>
+<button id="copiar">Copiar URL do overlay</button>
+<button id="novo" style="background:#444;color:#fff">Gerar novo ID</button>
+<small id="dica"></small>
+</div>
+<small>Deixe esta página aberta com a tela ligada: se o navegador for para segundo plano, o GPS pode parar. O ID funciona como senha, não mostre a URL na live. A posição passa pelo serviço gratuito ntfy.sh.</small>
+</div>
+
+<div id="frame"><div id="map"></div><div id="st"></div>
+<div id="arrow"><svg viewBox="0 0 24 24"><path d="M12 2 4 21l8-5 8 5z" fill="#fff"/></svg></div>
+<div id="cr">© OpenStreetMap · OpenFreeMap</div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const Q=new URLSearchParams(location.search),M=Q.get('m'),ID=(Q.get('id')||'').replace(/[^a-z0-9]/gi,'');
+const TOPIC='https://ntfy.sh/minimapa-irl-'+ID;
+const S=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k)||'';localStorage.setItem(k,v)}catch(e){return ''}};
+document.documentElement.className=M==='rx'?'tr':'pg';
+if(M==='rx'&&!ID){document.body.innerHTML='<p style="color:#fff;padding:20px">Link sem ID.</p>'}
+else if(M==='rx')rx();else gen();
+
+function gen(){
+  $('gen').style.display='flex';
+  let id=S('id'),last=0,n=0,on=false;
+  const rnd=()=>{const a=new Uint8Array(12);crypto.getRandomValues(a);return Array.from(a,x=>(x%36).toString(36)).join('')};
+  if(!id){id=rnd();S('id',id)}
+  const base=location.origin+location.pathname;
+  const upd=()=>{
+    $('rx_l').value=`${base}?m=rx&id=${id}&zoom=${$('z').value}&estilo=${$('e').value}&forma=${$('f').value}&girar=${$('g').value}`;
+    $('dica').textContent=$('f').value==='circ'?'No OBS/Streamlabs: fonte de navegador 400 x 400.':'No OBS/Streamlabs: fonte de navegador 480 x 360.';
+  };
+  ['z','e','f','g'].forEach(k=>$(k).onchange=upd);
+  $('novo').onclick=()=>{id=rnd();S('id',id);upd()};
+  $('copiar').onclick=()=>{
+    $('rx_l').select();
+    try{navigator.clipboard.writeText($('rx_l').value);$('copiar').textContent='Copiado!'}catch(e){document.execCommand('copy')}
+    setTimeout(()=>{$('copiar').textContent='Copiar URL do overlay'},1500);
+  };
+  $('ativar').onclick=()=>{
+    if(!navigator.geolocation){$('txs').textContent='Sem suporte a GPS neste navegador.';return}
+    $('ativar').style.display='none';$('txs').textContent='Aguardando GPS...';
+    try{navigator.wakeLock&&navigator.wakeLock.request('screen')}catch(e){}
+    navigator.geolocation.watchPosition(p=>{
+      if(!on){on=true;upd();$('opts').style.display='flex'}
+      const now=Date.now();if(now-last<4000)return;last=now;
+      const c=p.coords,body=JSON.stringify({a:c.latitude,o:c.longitude,h:c.heading,s:c.speed});
+      fetch('https://ntfy.sh/minimapa-irl-'+id,{method:'POST',body}).then(r=>{
+        $('txs').textContent=r.ok?'Conectado ✔ enviando posição ('+(++n)+')':'Erro ao enviar: '+r.status;
+      }).catch(e=>{$('txs').textContent='Sem internet: '+e.message});
+    },e=>{$('ativar').style.display='block';$('txs').textContent='GPS: '+e.message},{enableHighAccuracy:true,maximumAge:500});
+  };
+}
+
+function rx(){
+  const Z=+Q.get('zoom')||17,G=Q.get('girar')!=='0',E=['positron','bright','liberty'].includes(Q.get('estilo'))?Q.get('estilo'):'positron';
+  $('frame').style.display='block';if(Q.get('forma')==='circ')$('frame').classList.add('c');
+  let heading=0,got=0,map;
+  window.onerror=(m)=>{$('st').textContent='Erro: '+m};
+  if(typeof maplibregl==='undefined'){$('st').textContent='Erro: biblioteca do mapa não carregou';return}
+  try{map=new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org/styles/'+E,center:[-80.1918,25.7617],zoom:Z,pitch:0,interactive:false,attributionControl:false})}
+  catch(e){$('st').textContent='Erro no mapa: '+e.message;return}
+  $('st').textContent='Aguardando posição do celular...';
+  const es=new EventSource(TOPIC+'/sse?since=latest');
+  es.onmessage=ev=>{
+    try{
+      const d=JSON.parse(ev.data);if(d.event!=='message')return;
+      const t=d.message.trim();let m;
+      if(t[0]==='{'){const j=JSON.parse(t);if(j._type&&j._type!=='location')return;m=j._type?{a:j.lat,o:j.lon,h:j.cog,s:j.vel/3.6}:j}
+      else{const p=t.split(',').map(Number);m={a:p[0],o:p[1],h:p[2],s:p[3]}}
+      if(!isFinite(m.a)||!isFinite(m.o))return;
+      if(!isFinite(m.h))m.h=null;
+      got=Date.now();$('st').textContent='';
+      if(m.h!=null&&m.s>0.8){const x=((m.h-heading+540)%360)-180;heading=(heading+x*.6+360)%360}
+      if(G)map.easeTo({center:[m.o,m.a],bearing:heading,zoom:Z,duration:4000,easing:t=>t});
+      else{map.easeTo({center:[m.o,m.a],bearing:0,zoom:Z,duration:4000,easing:t=>t});$('arrow').style.transform='rotate('+heading+'deg)'}
+    }catch(e){}
+  };
+  setInterval(()=>{if(got&&Date.now()-got>40000)$('st').textContent='Sem sinal do celular'},5000);
+}
+</script></body></html>
